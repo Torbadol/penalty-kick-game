@@ -1,72 +1,196 @@
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <title>Three.js 무지개빛 공</title>
-    <style>
-        body { margin: 0; overflow: hidden; background-color: #111; }
-        canvas { display: block; }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>3D 승부차기</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+body{margin:0;overflow:hidden;background:#87CEEB;font-family:sans-serif;touch-action:manipulation}
+#ui{position:absolute;top:20px;left:20px;color:#fff;font-size:26px;font-weight:bold;text-shadow:2px 2px 4px #000;z-index:10}
+#msg{position:absolute;top:15%;width:100%;text-align:center;color:#FFD700;font-size:32px;font-weight:bold;text-shadow:2px 2px 6px #000;pointer-events:none;z-index:10}
+#over{display:none;position:absolute;inset:0;background:rgba(0,0,0,.8);color:#fff;flex-direction:column;justify-content:center;align-items:center;text-align:center;z-index:30}
+#rbtn{margin-top:25px;padding:16px 42px;font-size:24px;font-weight:bold;color:#111;background:#ffd32a;border:none;border-radius:50px;box-shadow:0 6px 0 #c90;cursor:pointer}
+#tc{position:absolute;bottom:28px;left:0;width:100%;display:flex;justify-content:space-between;padding:0 28px;pointer-events:none;z-index:20}
+.cb{width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.28);border:3px solid rgba(255,255,255,.75);color:#fff;font-size:36px;font-weight:bold;display:flex;justify-content:center;align-items:center;pointer-events:auto;cursor:pointer}
+.cb:active{background:rgba(255,215,0,.65);transform:scale(.92)}
+</style>
+<script src="three.min.js" onerror="var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';document.head.appendChild(s)"></script>
 </head>
 <body>
-    <!-- Three.js CDN 로드 -->
-    <script type="importmap">
-        {
-            "imports": {
-                "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
-            }
+<div id="ui">점수: <span id="sc">0</span></div>
+<div id="msg">로딩 중...</div>
+<div id="tc"><button id="bl" class="cb">◀</button><button id="br" class="cb">▶</button></div>
+<div id="over"><h1 style="color:#ff4757;font-size:42px;margin:0">GOAL IN! 게임 오버</h1><p style="font-size:26px;margin:15px 0 0">최종 점수: <span id="fsc">0</span>점</p><button id="rbtn" onclick="restart()">🔄 다시 시작</button></div>
+<script>
+window.onload = function() {
+  const msgEl = document.getElementById('msg');
+  if (typeof THREE === 'undefined') { msgEl.innerText = 'Three.js 로드 실패'; return; }
+  msgEl.innerText = '';
+
+  let actx = null;
+  function beep(f1, f2, d) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + d);
+      g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.01, t + d);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + d);
+    } catch (e) {}
+  }
+
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0x87CEEB);
+  const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 1000);
+  camera.position.set(0, 3.6, 3.6); camera.lookAt(0, 0.8, -11);
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight); document.body.appendChild(renderer.domElement);
+  window.addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+  scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.85); sun.position.set(10, 20, 10); scene.add(sun);
+  const field = new THREE.Mesh(new THREE.PlaneGeometry(50, 70), new THREE.MeshStandardMaterial({ color: 0x2e8b57 }));
+  field.rotation.x = -Math.PI / 2; scene.add(field);
+
+  const goal = new THREE.Group();
+  const pMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 });
+  const nNet = new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.32 });
+  const fNet = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.08 });
+  const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.45, 16), pMat); pL.position.set(-2.7, 1.225, 0);
+  const pR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.45, 16), pMat); pR.position.set(2.7, 1.225, 0);
+  const cB = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.56, 16), pMat); cB.rotation.z = Math.PI / 2; cB.position.set(0, 2.45, 0);
+  const bL2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.45, 12), pMat); bL2.position.set(-2.7, 1.225, 1.6);
+  const bR2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.45, 12), pMat); bR2.position.set(2.7, 1.225, 1.6);
+  const bB2 = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 5.4, 12), pMat); bB2.rotation.z = Math.PI / 2; bB2.position.set(0, 2.45, 1.6);
+  const bkN = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.45, 22, 10), nNet); bkN.position.set(0, 1.225, 1.6);
+  const bkF = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 2.45), fNet); bkF.position.set(0, 1.225, 1.6);
+  const tpN = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 1.6, 22, 7), nNet); tpN.rotation.x = Math.PI / 2; tpN.position.set(0, 2.45, 0.8);
+  const sNL = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.45, 7, 10), nNet); sNL.rotation.y = Math.PI / 2; sNL.position.set(-2.7, 1.225, 0.8);
+  const sNR = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.45, 7, 10), nNet); sNR.rotation.y = Math.PI / 2; sNR.position.set(2.7, 1.225, 0.8);
+  goal.add(pL, pR, cB, bL2, bR2, bB2, bkN, bkF, tpN, sNL, sNR); goal.position.set(0, 0, 0.35); scene.add(goal);
+
+  function makeHand(L) {
+    const g = new THREE.Group(), o = new THREE.MeshStandardMaterial({ color: 0xff6b00 }), w = new THREE.MeshStandardMaterial({ color: 0xffffff });
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.06), o), i = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.02), w);
+    i.position.z = -0.035; g.add(p, i);
+    const xs = L ? [0.06, 0.02, -0.02, -0.06] : [-0.06, -0.02, 0.02, 0.06];
+    for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.09, 8), o); f.position.set(xs[k], 0.12, 0); g.add(f); }
+    return g;
+  }
+
+  const keeper = new THREE.Group(), blue = new THREE.MeshStandardMaterial({ color: 0x0984e3 }), skn = new THREE.MeshStandardMaterial({ color: 0xffccaa }), drk = new THREE.MeshStandardMaterial({ color: 0x222222 }), wht = new THREE.MeshStandardMaterial({ color: 0xffffff }), red = new THREE.MeshStandardMaterial({ color: 0xd63031 });
+  const gkB = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.65, 16), blue); gkB.position.y = 1.32;
+  const gkS = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.3, 16), drk); gkS.position.y = 0.85;
+  const gkH = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), skn); gkH.position.y = 1.9;
+  const gkHr = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, 0.14, 16), drk); gkHr.position.y = 2.04;
+  const gkLL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.7, 12), drk); gkLL.position.set(-0.13, 0.35, 0);
+  const gkLR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.7, 12), drk); gkLR.position.set(0.13, 0.35, 0);
+  function makeGkArm(s) {
+    const g = new THREE.Group(); g.position.set(s * 0.33, 1.54, 0);
+    const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.45, 12), blue); sl.position.y = -0.22;
+    const gl = makeHand(s < 0 ? 1 : 0); gl.position.set(0, -0.48, -0.05); gl.rotation.x = -0.5;
+    g.add(sl, gl); g.rotation.z = s * 0.45; g.rotation.x = -0.35; return g;
+  }
+  const gkAL = makeGkArm(-1), gkAR = makeGkArm(1);
+  keeper.add(gkB, gkS, gkH, gkHr, gkLL, gkLR, gkAL, gkAR); scene.add(keeper);
+
+  const kicker = new THREE.Group();
+  const kB = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.65, 16), red); kB.position.y = 1.32;
+  const kS = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.25, 0.3, 16), wht); kS.position.y = 0.85;
+  const kH = new THREE.Mesh(new THREE.SphereGeometry(0.2, 16, 16), skn); kH.position.y = 1.9;
+  function makeArm(s) {
+    const g = new THREE.Group(); g.position.set(s * 0.32, 1.56, 0);
+    const sl = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.22, 12), red); sl.position.y = -0.11;
+    const ar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.32, 12), skn); ar.position.y = -0.36;
+    const hn = new THREE.Mesh(new THREE.SphereGeometry(0.065, 12, 12), skn); hn.position.y = -0.54;
+    g.add(sl, ar, hn); g.rotation.z = s * 0.18; return g;
+  }
+  const armL = makeArm(-1), armR = makeArm(1);
+  const lL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.7, 12), red); lL.position.set(-0.12, 0.35, 0);
+  const bL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.25), drk); bL.position.set(-0.12, 0.04, 0.05);
+  const kickLeg = new THREE.Group(); kickLeg.position.set(0.12, 0.75, 0);
+  const rL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.06, 0.7, 12), red); rL.position.y = -0.35;
+  const bR = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.25), drk); bR.position.set(0, -0.71, 0.05);
+  kickLeg.add(rL, bR);
+  kicker.add(kB, kS, kH, armL, armR, lL, bL, kickLeg); kicker.position.set(0, 0, -15); scene.add(kicker);
+
+  const nMat = new THREE.MeshStandardMaterial({ color: 0xffffff }), sMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffaa00, emissiveIntensity: 0.7 });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.3, 24, 24), nMat); scene.add(ball);
+
+  let score = 0, over = false, kDir = 0, tX = 0, state = 'READY', timer = 0, kickTime = 1.3, bDir = 0, shiny = false, vel = new THREE.Vector3(), hue = 0, willCurve = false, curved = false, nextDir = 0;
+  const scEl = document.getElementById('sc'), overEl = document.getElementById('over'), fscEl = document.getElementById('fsc');
+
+  function setMove(d) { if (!over) { kDir = d; tX = d * 2.2; } }
+  ['touchstart', 'mousedown'].forEach(ev => {
+    document.getElementById('bl').addEventListener(ev, e => { e.preventDefault(); setMove(-1); }, { passive: false });
+    document.getElementById('br').addEventListener(ev, e => { e.preventDefault(); setMove(1); }, { passive: false });
+  });
+
+  function resetShot() {
+    state = 'READY'; timer = 0; kDir = 0; tX = 0; kickTime = 0.7 + Math.random() * 1.3; willCurve = Math.random() < 0.45; curved = false;
+    kicker.position.z = -15; kickLeg.rotation.x = 0; armL.rotation.set(0, 0, -0.18); armR.rotation.set(0, 0, 0.18);
+    gkAL.rotation.set(-0.35, 0, -0.45); gkAR.rotation.set(-0.35, 0, 0.45); ball.position.set(0, 0.3, -13.5);
+    shiny = Math.random() < 0.25; ball.material = shiny ? sMat : nMat; msgEl.innerText = shiny ? '🌈 무지개 공! 🌈' : '';
+  }
+
+  window.restart = function() { score = 0; scEl.innerText = 0; over = false; overEl.style.display = 'none'; resetShot(); };
+  window.addEventListener('keydown', e => {
+    if (over) { if (e.keyCode === 32) restart(); return; }
+    if (e.keyCode === 37 || e.keyCode === 65) setMove(-1);
+    if (e.keyCode === 39 || e.keyCode === 68) setMove(1);
+    if (e.keyCode === 40 || e.keyCode === 83) setMove(0);
+  });
+
+  resetShot();
+  let last = Date.now();
+  function animate() {
+    requestAnimationFrame(animate);
+    const now = Date.now(), dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (shiny) { hue = (hue + dt * 1.5) % 1; sMat.emissive.setHSL(hue, 1, 0.5); }
+    keeper.position.x += (tX - keeper.position.x) * 12 * dt;
+    keeper.rotation.z += (-kDir * 0.38 - keeper.rotation.z) * 12 * dt;
+    keeper.position.y = Math.abs(keeper.rotation.z) * 0.35;
+    camera.position.x += (keeper.position.x * 0.65 - camera.position.x) * 8 * dt;
+    camera.lookAt(keeper.position.x * 0.3, 0.8, -11);
+
+    if (!over) {
+      timer += dt;
+      if (state === 'READY') {
+        if (timer > kickTime - 0.5) { kicker.position.z += 3 * dt; kickLeg.rotation.x = 0.6; armL.rotation.x = -0.5; armR.rotation.x = 0.5; }
+        if (timer >= kickTime) {
+          kickLeg.rotation.x = -0.8; armL.rotation.set(0.4, 0, -0.6); armR.rotation.set(-0.4, 0, 0.4); beep(160, 40, 0.15);
+          state = 'FLY'; timer = 0; bDir = [-1, 0, 1][Math.floor(Math.random() * 3)];
+          if (willCurve) { const o = [-1, 0, 1].filter(d => d !== bDir); nextDir = o[Math.floor(Math.random() * o.length)]; }
+          const d = shiny ? 0.72 : 0.92; vel.set((bDir * 2.2) / d, 1.1 / d, 13.5 / d);
         }
-    </script>
-
-    <script type="module">
-        import * as THREE from 'three';
-
-        // 1. 씬(Scene), 카메라(Camera), 렌더러(Renderer) 설정
-        const scene = new THREE.Scene();
-        
-        // 원근 카메라 (시야각, 화면비율, 최소거리, 최대거리)
-        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.z = 15; // 공을 바라보기 위해 Z축으로 뒤로 이동
-
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        document.body.appendChild(renderer.domElement);
-
-        // 2. 조명 설정 (입체감을 위해 필수)
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5); // 전체적인 은은한 빛
-        scene.add(ambientLight);
-
-        const pointLight = new THREE.PointLight(0xffffff, 150); // 반짝임을 주는 점광원
-        pointLight.position.set(10, 10, 15);
-        scene.add(pointLight);
-
-        // 3. 무지개빛 공(Sphere) 생성
-        const radius = 1.5;
-        const geometry = new THREE.SphereGeometry(radius, 64, 64); // 부드러운 구를 위해 세그먼트를 64로 설정
-        
-        // 광택이 있는 재질 사용
-        const material = new THREE.MeshStandardMaterial({
-            color: 0xff0000,
-            roughness: 0.2,  // 매끄러운 정도 (낮을수록 반짝임)
-            metalness: 0.3   // 금속성 질감
-        });
-
-        const ball = new THREE.Mesh(geometry, material);
-        scene.add(ball);
-
-        // 4. 움직임 및 색상 변수 설정
-        let velocity = new THREE.Vector3(0.08, 0.06, 0.05); // X, Y, Z축 이동 속도
-        let hue = 0; // 무지개 색상을 표현하기 위한 Hue(색조) 값 (0 ~ 1)
-
-        // 공이 튕길 공간의 경계값
-        const bounds = { x: 10, y: 6, z: 5 };
-
-        // 5. 애니메이션 루프
-        function animate() {
-            requestAnimationFrame(animate);
-
-            // 무지개 색상 업데이트 (HSL 컬러 모델 사용)
-            hue += 0.005;
-            if (hue > 1) hue = 0;
-            ball.material.color.setHSL(
+      } else if (state === 'FLY') {
+        ball.position.addScaledVector(vel, dt);
+        if (willCurve && !curved && ball.position.z >= -7) {
+          curved = true; bDir = nextDir;
+          vel.x = ((bDir * 2.2) - ball.position.x) / ((-0.3 - ball.position.z) / vel.z);
+          beep(350, 750, 0.12); msgEl.innerText = '⚡ 마구(방향 전환)! ⚡';
+        }
+        if (ball.position.z >= -0.3) {
+          if (kDir === bDir) {
+            let pts = curved && shiny ? 50 : (curved ? 20 : (shiny ? 10 : 1));
+            score += pts; scEl.innerText = score;
+            msgEl.innerText = curved ? `슈퍼 세이브! (+${pts})` : (shiny ? `무지개 세이브! (+${pts})` : `세이브! (+${pts})`);
+            beep(curved || shiny ? 880 : 520, curved || shiny ? 1320 : 780, 0.22);
+            gkAL.rotation.z = -1.6; gkAR.rotation.z = 1.6;
+            vel.set((Math.random() - 0.5) * 6, 4, -10); state = 'OUT'; timer = 0;
+          } else {
+            over = true; msgEl.innerText = ''; fscEl.innerText = score; overEl.style.display = 'flex';
+          }
+        }
+      } else if (state === 'OUT') {
+        ball.position.addScaledVector(vel, dt); vel.y -= 9.8 * dt;
+        if (timer > 1) resetShot();
+      }
+    }
+    renderer.render(scene, camera);
+  }
+  animate();
+};
+</script>
+</body>
+</html>
